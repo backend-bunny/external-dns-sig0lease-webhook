@@ -7,8 +7,8 @@ using [sig0lease](https://github.com/NetworkCommons/sig0lease). It works with
 any authoritative DNS server that accepts SIG(0)-signed dynamic updates, such
 as BIND, without a vendor API.
 
-**Status:** the provider works. The image and the Helm chart are not written
-yet.
+**Status:** the provider and its image are done, but nothing is released yet.
+The Helm chart is not written yet.
 
 ## How it works
 
@@ -144,6 +144,17 @@ kubectl create secret generic zone-key \
   Without that, records from before a restart stay until their lease ends when
   a hostname has changed meanwhile.
 
+## Image
+
+`ghcr.io/backend-bunny/external-dns-sig0lease-webhook`, for `linux/amd64` and
+`linux/arm64`, tagged with the version. It holds one static binary and CA
+certificates, without a shell, and runs as uid 65532. It works with a read-only
+root filesystem if `/tmp` is writable. Each release is signed with cosign; its
+notes have the digest and the command to verify it.
+
+The license files of everything in the binary are in
+`/usr/share/licenses/external-dns-sig0lease-webhook`.
+
 ## Development
 
 The toolchain is pinned with [devbox](https://www.jetify.com/devbox). With
@@ -155,6 +166,8 @@ task check      # lint and unit tests
 task test:e2e   # the webhook against BIND and a sig0lease proxy
 task dev        # BIND and a sig0lease proxy on 127.0.0.1, until Ctrl-C
 task dev:smoke  # check what the webhook relies on in that stack
+task image      # build the image for this machine with melange and apko
+task image:test # run it in Docker against that stack
 ```
 
 `task dev` serves the zone `dev.test.`: BIND on port 5300 and the proxy on

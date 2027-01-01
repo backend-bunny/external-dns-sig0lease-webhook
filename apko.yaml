@@ -1,0 +1,45 @@
+# Distroless: the static binary and CA certificates (for the Kubernetes API and
+# DNS over HTTPS). No shell, no package manager, no libc.
+contents:
+  repositories:
+    - https://packages.wolfi.dev/os
+    # melange's output; its per-build key is passed with --keyring-append.
+    - "@local ./packages"
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  packages:
+    - external-dns-sig0lease-webhook@local
+    - ca-certificates-bundle
+
+annotations:
+  org.opencontainers.image.title: external-dns-sig0lease-webhook
+  org.opencontainers.image.description: "external-dns webhook provider that publishes records as SIG(0)-signed DNS leases (RFC 9664)"
+  org.opencontainers.image.licenses: AGPL-3.0-or-later
+  org.opencontainers.image.vendor: backend-bunny
+  org.opencontainers.image.url: https://github.com/backend-bunny/external-dns-sig0lease-webhook
+  org.opencontainers.image.source: https://github.com/backend-bunny/external-dns-sig0lease-webhook
+  org.opencontainers.image.documentation: https://github.com/backend-bunny/external-dns-sig0lease-webhook/blob/main/README.md
+
+accounts:
+  groups:
+    - groupname: nonroot
+      gid: 65532
+  users:
+    - username: nonroot
+      uid: 65532
+      gid: 65532
+      homedir: /home/nonroot
+  run-as: 65532
+
+# The embedded proxy needs a temporary directory at startup.
+paths:
+  - path: /tmp
+    type: directory
+    permissions: 0o1777
+
+entrypoint:
+  command: /usr/bin/external-dns-sig0lease-webhook
+
+archs:
+  - x86_64
+  - aarch64
