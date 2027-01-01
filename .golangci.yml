@@ -1,5 +1,9 @@
 version: "2"
 
+run:
+  build-tags:
+    - e2e
+
 linters:
   default: standard
   enable:
@@ -9,6 +13,10 @@ linters:
     - misspell
     - unconvert
     - unparam
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters: [gosec] # runs the built binary and local URLs
 
 formatters:
   enable:

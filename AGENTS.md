@@ -6,8 +6,8 @@ setup.
 
 ## Status
 
-Built in phases: development environment (done), provider, packaging (melange
-and apko), Helm chart.
+Built in phases: development environment (done), provider (done), packaging
+(melange and apko), Helm chart.
 
 ## Hard rules
 
@@ -19,6 +19,14 @@ and apko), Helm chart.
 - **No CNAME at a key's own name.** BIND drops a CNAME next to a KEY but
   answers NOERROR, and the proxy reports success (`hack/dev-smoke.sh` checks
   this). Never send one there. CNAMEs below the key's name are fine.
+- **Key derivation is frozen.** Changing `internal/keys` changes every key and
+  locks deployments out of their names until the key leases end.
+- **Don't import external-dns's `plan`, `provider` or webhook packages** outside
+  tests: they link the Kubernetes client. `endpoint` is fine. Tests use them to
+  check the contract.
+- **One failing name never blocks the others**, and a failed lookup never takes
+  down records that work.
+- **Shutdown doesn't deregister.** Names stay up while the webhook restarts.
 - **Never log or commit key material**: seeds, private keys, `.private` files.
   Development keys are generated into `.dev/` on every start.
 - **Pin everything.** Actions by full SHA with a version comment, tools in
@@ -36,9 +44,20 @@ and apko), Helm chart.
 ## Layout
 
 ```
-cmd/external-dns-sig0lease-webhook/  # the binary
+cmd/external-dns-sig0lease-webhook/  # the binary: serve, keygen
+internal/
+  config/                            # environment variables
+  names/                             # hostname -> the name whose key holds it
+  keys/                              # seed -> SIG(0) key of a name
+  records/                           # external-dns endpoint -> DNS records
+  resolve/                           # addresses of CNAME targets
+  lease/                             # registers and refreshes names
+  provider/, server/                 # external-dns's operations, and their HTTP API
+  metrics/
+test/e2e/                            # the binary against the local stack
 hack/                                # scripts shared by CI and the Taskfile
   dev-stack.sh                       # BIND + sig0lease on 127.0.0.1; runs a command against them
+  e2e.sh                             # runs test/e2e
   dev-smoke.sh                       # what the webhook relies on, checked against that stack
 .github/                             # CI and the setup-tools action
 devbox.json, devbox.lock             # pinned toolchain

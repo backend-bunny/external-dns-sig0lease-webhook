@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/keys"
 )
 
 func TestRun(t *testing.T) {
@@ -11,20 +13,34 @@ func TestRun(t *testing.T) {
 		args   []string
 		code   int
 		stdout string
+		stderr string
 	}{
-		{"version", []string{"--version"}, 0, name + " " + version + "\n"},
-		{"unknown flag", []string{"--bogus"}, 2, ""},
-		{"no arguments", nil, 1, ""},
+		{"version", []string{"--version"}, 0, name + " " + version + "\n", ""},
+		{"help", []string{"--help"}, 0, "", "usage:"},
+		{"unknown flag", []string{"--bogus"}, 2, "", "usage:"},
+		{"unknown command", []string{"serve"}, 2, "", "usage:"},
+		{"no configuration", nil, 2, "", "SIG0LEASE_SERVER"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr strings.Builder
-			if code := run(tt.args, &stdout, &stderr); code != tt.code {
-				t.Errorf("exit code %d, want %d (stderr: %s)", code, tt.code, stderr.String())
+			code := run(t.Context(), tt.args, func(string) string { return "" }, &stdout, &stderr)
+			if code != tt.code {
+				t.Errorf("exit code %d, want %d", code, tt.code)
 			}
-			if stdout.String() != tt.stdout {
-				t.Errorf("stdout %q, want %q", stdout.String(), tt.stdout)
+			if stdout.String() != tt.stdout || !strings.Contains(stderr.String(), tt.stderr) {
+				t.Errorf("stdout %q, stderr %q", stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestKeygen(t *testing.T) {
+	var stdout, stderr strings.Builder
+	if code := run(t.Context(), []string{"keygen"}, nil, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	if _, err := keys.ParseSeed(stdout.String()); err != nil {
+		t.Error(err)
 	}
 }

@@ -50,7 +50,7 @@ jobs:
       - uses: ./.github/actions/setup-tools
       - run: devbox run -- hack/go-check.sh
 
-  dev-smoke:
+  e2e:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,11 +58,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-tools
       - run: devbox run -- hack/dev-stack.sh hack/dev-smoke.sh
+      - run: devbox run -- hack/e2e.sh
 
   # The single required check: fails unless every other job succeeded.
   ci-ok:
     if: always()
-    needs: [conventional-commits, policy, go, dev-smoke]
+    needs: [conventional-commits, policy, go, e2e]
     runs-on: ubuntu-26.04
     steps:
       - env:
