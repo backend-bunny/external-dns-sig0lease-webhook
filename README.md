@@ -3,9 +3,9 @@
 An [external-dns](https://github.com/kubernetes-sigs/external-dns) webhook
 provider that publishes Kubernetes hostnames as DNS leases
 ([RFC 9664](https://datatracker.ietf.org/doc/rfc9664/)), signed with SIG(0),
-through a [sig0lease](https://github.com/NetworkCommons/sig0lease) proxy. It
-works with any authoritative DNS server that accepts SIG(0)-signed dynamic
-updates, such as BIND, without a vendor API.
+using [sig0lease](https://github.com/NetworkCommons/sig0lease). It works with
+any authoritative DNS server that accepts SIG(0)-signed dynamic updates, such
+as BIND, without a vendor API.
 
 **Status:** the provider works. The image and the Helm chart are not written
 yet.
@@ -15,13 +15,23 @@ yet.
 Each name directly below a zone gets its own SIG(0) key, and holds everything
 below it: with the zone `example.org`, the key of `app.example.org` also holds
 `x.app.example.org`. A name is registered with a lease and refreshed at 80% of
-it. If the webhook goes away for good, its records disappear when their leases
-end.
+it.
+
+There are two ways to run it:
+
+- **Embedded (default):** the webhook runs sig0lease itself and updates the DNS
+  server directly. It needs a key that may update the whole zone, and keeps its
+  leases in a Secret.
+- **External proxy:** the webhook sends its updates to a sig0lease proxy that
+  runs elsewhere, and only ever holds the keys of its own names. Choose this to
+  share a zone between clusters that should not be able to change each other's
+  names, or to have records disappear when the cluster does: leases end only
+  while sig0lease runs.
 
 - **Keys** are derived from one seed, so the seed is the only secret to store.
 - **Restarts** lose nothing: leases outlast them, and external-dns sends every
   record again.
-- **Another key's names** are refused by the proxy. Other names still go
+- **Another key's names** are refused by sig0lease. Other names still go
   through, and external-dns retries on its next sync.
 
 ### Limits
@@ -34,7 +44,8 @@ end.
 - **Not published:** records at a zone's own name, and wildcards directly below
   a zone (`*.example.org`). `*.app.example.org` works.
 - **Record types:** A, AAAA, CNAME, TXT, SRV and MX.
-- **TTLs** are set by the proxy.
+- **TTLs** are the same for all records: `SIG0LEASE_TTL`, or what the external
+  proxy sets.
 
 ## Configuration
 
@@ -49,20 +60,34 @@ until their key leases end, a week by default.
 
 | Variable | Default | |
 |---|---|---|
-| `SIG0LEASE_SERVER` | required | The proxy's `host:port`, or its URL with `doh` |
 | `SIG0LEASE_ZONES` | required | Zones to publish in, separated by commas |
 | `SIG0LEASE_SEED_FILE` | required | File with the seed |
-| `SIG0LEASE_TRANSPORT` | `tcp` | `tcp`, `tls`, `udp` or `doh`. With `tls` and `doh` the proxy's certificate is not checked |
-| `SIG0LEASE_LEASE` | `1h` | Lease to ask for; the proxy may grant less |
+| `SIG0LEASE_LEASE` | `1h` | How long records last without a refresh; an external proxy may grant less |
 | `SIG0LEASE_KEY_LEASE` | `168h` | How long a name stays reserved for its key |
 | `SIG0LEASE_RESOLVER` | the system's | `host:port` of the DNS server that looks up CNAME targets |
-| `SIG0LEASE_TIMEOUT` | `20s` | Time limit of one request to the proxy |
 | `SIG0LEASE_WORKERS` | `4` | Names updated at once |
 | `SERVER_HOST`, `SERVER_PORT` | `localhost`, `8888` | The webhook API |
 | `HEALTH_SERVER_ADDR` | `:8080` | `/healthz`, `/readyz` and `/metrics` |
 | `READINESS_CACHE_TTL` | `30s` | How long a readiness result is reused |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
+
+For the embedded mode:
+
+| Variable | Default | |
+|---|---|---|
+| `SIG0LEASE_UPSTREAM` | required | `host:port` of the DNS server to update |
+| `SIG0LEASE_ZONE_KEYS_DIR` | required | Directory with each zone's key pair, as a `.key` and a `.private` file of any name |
+| `SIG0LEASE_STORE_SECRET` | none | Name of an existing Secret in the pod's namespace that keeps the leases |
+| `SIG0LEASE_TTL` | `5m` | TTL of every record |
+
+For an external proxy:
+
+| Variable | Default | |
+|---|---|---|
+| `SIG0LEASE_SERVER` | required | The proxy's `host:port`, or its URL with `doh` |
+| `SIG0LEASE_TRANSPORT` | `tcp` | `tcp`, `tls`, `udp` or `doh`. With `tls` and `doh` the proxy's certificate is not checked |
+| `SIG0LEASE_TIMEOUT` | `20s` | Time limit of one request |
 
 The webhook API has no authentication. Run the webhook in external-dns's pod
 and leave `SERVER_HOST` at `localhost`.
@@ -75,7 +100,43 @@ and leave `SERVER_HOST` at `localhost`.
 - external-dns manages only A, AAAA and CNAME unless told otherwise:
   `--managed-record-types`.
 
-### sig0lease
+### Embedded mode
+
+Create a zone key and let it update the zone. With BIND:
+
+```sh
+dnssec-keygen -a ED25519 -T KEY -n HOST example.org
+```
+
+Add the `KEY` record from the `.key` file to the zone, and grant it the zone in
+`named.conf`:
+
+```
+zone "example.org" {
+    type primary;
+    file "example.org.zone";
+    update-policy { grant example.org. zonesub ANY; };
+};
+```
+
+Put both files in a Secret and mount it at `SIG0LEASE_ZONE_KEYS_DIR`. A
+Secret's keys can't have the `+` of the file names, so rename them:
+
+```sh
+kubectl create secret generic zone-key \
+  --from-file=example.org.key=Kexample.org.+015+12345.key \
+  --from-file=example.org.private=Kexample.org.+015+12345.private
+```
+
+- **Lease Secret:** create an empty Secret and allow the pod's service account
+  to `get` and `patch` it, with `resourceNames` limited to that Secret. It
+  holds no keys. Leases that were not saved are recovered from DNS, but
+  without a Secret, hostnames removed while the webhook is down stay in DNS.
+- **Temporary directory:** the webhook needs a writable one at startup, `/tmp`
+  or `TMPDIR`.
+- **Run one replica.** Two would overwrite each other's saved leases.
+
+### External sig0lease proxy
 
 - Give the proxy a file-backed lease store on a persistent volume. If it
   forgets its leases, it refuses to register records that are still in DNS.

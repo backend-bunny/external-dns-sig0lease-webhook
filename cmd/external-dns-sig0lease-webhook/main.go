@@ -22,7 +22,9 @@ import (
 	"github.com/NetworkCommons/sig0lease/client"
 
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/config"
+	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/embedded"
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/keys"
+	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/kube"
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/lease"
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/metrics"
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/provider"
@@ -38,7 +40,11 @@ Without a command it serves the external-dns webhook API, configured by
 environment variables (see the README). keygen prints a new seed.
 `
 	// stopTimeout is how long requests may take to finish on shutdown.
-	stopTimeout = 20 * time.Second
+	stopTimeout = 15 * time.Second
+	// saveTimeout is how long the last save of the leases may take after that.
+	// Kubernetes kills a pod 30 seconds after asking it to stop.
+	saveTimeout  = 10 * time.Second
+	readyTimeout = 3 * time.Second
 )
 
 // version is set at build time with -ldflags "-X main.version=X.Y.Z".
@@ -95,11 +101,21 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 // serve runs the webhook until ctx ends or a listener fails.
 func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	m := metrics.New(version)
-	manager := lease.New(lease.Config{
+	leases := lease.Config{
 		Zones: cfg.Zones, Server: cfg.Server, Network: cfg.Network, Timeout: cfg.Timeout,
 		Lease: cfg.Lease, KeyLease: cfg.KeyLease, Workers: cfg.Workers,
 		Key: cfg.Seed.Key, Resolver: resolve.New(cfg.Resolver), Log: log, Metrics: m,
-	})
+		Send: client.LiveTransport(cfg.Timeout),
+	}
+	var proxy *embedded.Proxy
+	if cfg.Server == "" {
+		var err error
+		if proxy, err = newProxy(ctx, cfg, log); err != nil {
+			return err
+		}
+		leases.Server, leases.Send, leases.Recover = "embedded", proxy.Send, proxy.Recover
+	}
+	manager := lease.New(leases)
 
 	api, err := net.Listen("tcp", cfg.APIAddr)
 	if err != nil {
@@ -113,7 +129,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// No write timeout: applying changes takes as long as the proxy needs.
 	servers := map[*http.Server]net.Listener{
 		{Handler: server.API(provider.New(cfg.Zones, manager, log), log), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute}: api,
-		{Handler: server.Ops(m.Handler(), proxyReady(cfg), cfg.ReadinessCache), ReadHeaderTimeout: 5 * time.Second}:                     health,
+		{Handler: server.Ops(m.Handler(), ready(cfg, leases), cfg.ReadinessCache), ReadHeaderTimeout: 5 * time.Second}:                  health,
 	}
 
 	signalled := ctx
@@ -128,7 +144,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		})
 	}
 	wg.Go(func() { manager.Run(ctx) })
-	log.Info("started", "version", version, "proxy", cfg.Server, "transport", cfg.Network.String(), "zones", cfg.Zones,
+	if proxy != nil {
+		proxy.Start()
+		wg.Go(func() { proxy.Run(ctx) })
+	}
+	log.Info("started", "version", version, "proxy", leases.Server, "upstream", cfg.Upstream, "zones", cfg.Zones,
 		"api", api.Addr().String(), "health", health.Addr().String())
 
 	<-ctx.Done()
@@ -141,20 +161,56 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		}
 	}
 	wg.Wait()
+	if proxy != nil {
+		// Requests are done by now. Saving gets its own time, as they may have
+		// used up theirs.
+		saving, done := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+		defer done()
+		if err := proxy.Close(saving); err != nil {
+			log.Error("cannot save the leases", "error", err)
+		}
+	}
 	if signalled.Err() == nil {
 		return cause // a listener failed
 	}
-	log.Info("stopped; the leases stay until they run out")
+	log.Info("stopped; the records stay in DNS")
 	return nil
 }
 
-// proxyReady returns a check that the proxy answers DNS at all.
-func proxyReady(cfg config.Config) func(context.Context) error {
-	timeout := min(cfg.Timeout, 3*time.Second)
-	send := client.LiveTransport(timeout)
+// newProxy returns the sig0lease proxy to run inside the webhook.
+func newProxy(ctx context.Context, cfg config.Config, log *slog.Logger) (*embedded.Proxy, error) {
+	var backend embedded.Backend
+	if cfg.StoreSecret == "" {
+		log.Warn("leases are kept in memory only: hostnames removed while the webhook is down stay in DNS")
+	} else {
+		secret, err := kube.NewSecret(cfg.StoreSecret, cfg.ServiceAccountDir, os.Getenv)
+		if err != nil {
+			return nil, fmt.Errorf("SIG0LEASE_STORE_SECRET: %w", err)
+		}
+		backend = secret
+	}
+	return embedded.New(ctx, embedded.Config{
+		Zones: cfg.Zones, Upstream: cfg.Upstream, KeysDir: cfg.ZoneKeysDir,
+		Lease: cfg.Lease, TTL: cfg.TTL, Backend: backend, Log: log,
+	})
+}
+
+// ready returns a check that the proxy, or the DNS server behind the embedded
+// one, answers.
+func ready(cfg config.Config, leases lease.Config) func(context.Context) error {
+	send := leases.Send
+	if cfg.Server != "" {
+		send = client.LiveTransport(min(cfg.Timeout, readyTimeout))
+	}
 	return func(ctx context.Context) error {
-		if _, err := send(ctx, cfg.Server, cfg.Network, dns.NewMsg(cfg.Zones[0], dns.TypeSOA)); err != nil {
-			return fmt.Errorf("the sig0lease proxy does not answer: %w", err)
+		ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+		defer cancel()
+		resp, err := send(ctx, cfg.Server, cfg.Network, dns.NewMsg(cfg.Zones[0], dns.TypeSOA))
+		if err != nil {
+			return fmt.Errorf("no answer from DNS: %w", err)
+		}
+		if resp.Rcode == dns.RcodeServerFailure {
+			return fmt.Errorf("the DNS server of %s does not answer", cfg.Zones[0])
 		}
 		return nil
 	}

@@ -19,7 +19,7 @@ func TestRun(t *testing.T) {
 		{"help", []string{"--help"}, 0, "", "usage:"},
 		{"unknown flag", []string{"--bogus"}, 2, "", "usage:"},
 		{"unknown command", []string{"serve"}, 2, "", "usage:"},
-		{"no configuration", nil, 2, "", "SIG0LEASE_SERVER"},
+		{"no configuration", nil, 2, "", "SIG0LEASE_UPSTREAM"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

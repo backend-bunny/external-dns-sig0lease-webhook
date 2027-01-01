@@ -15,13 +15,24 @@ import (
 	"github.com/NetworkCommons/sig0lease/client"
 
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/keys"
+	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/kube"
 	"github.com/backend-bunny/external-dns-sig0lease-webhook/internal/names"
 )
 
 // Config is the webhook's configuration.
 type Config struct {
-	Server   string         // the sig0lease proxy
-	Network  client.Network // how to reach it
+	// Server is the sig0lease proxy, or empty to run one inside the webhook.
+	Server  string
+	Network client.Network // how to reach Server
+
+	// The embedded proxy's settings.
+	Upstream    string        // the authoritative server, "host:port"
+	ZoneKeysDir string        // the key pairs that may update the zones
+	TTL         time.Duration // of every record
+	StoreSecret string        // the Secret that keeps the leases; empty for none
+	// ServiceAccountDir is where the pod's service account is mounted.
+	ServiceAccountDir string
+
 	Zones    names.Zones
 	Seed     keys.Seed
 	Lease    time.Duration
@@ -63,10 +74,28 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.Network, err = client.ParseNetwork(value("SIG0LEASE_TRANSPORT", "tcp")); err != nil {
 		fail("SIG0LEASE_TRANSPORT", err)
 	}
-	if cfg.Server = value("SIG0LEASE_SERVER", ""); cfg.Server == "" {
-		fail("SIG0LEASE_SERVER", errors.New("required: the sig0lease proxy's host:port"))
-	} else if err := cfg.Network.CheckServer(cfg.Server); err != nil {
-		fail("SIG0LEASE_SERVER", err)
+	cfg.Server = value("SIG0LEASE_SERVER", "")
+	cfg.Upstream = value("SIG0LEASE_UPSTREAM", "")
+	cfg.ZoneKeysDir = value("SIG0LEASE_ZONE_KEYS_DIR", "")
+	cfg.StoreSecret = value("SIG0LEASE_STORE_SECRET", "")
+	cfg.ServiceAccountDir = value("SERVICE_ACCOUNT_DIR", kube.ServiceAccountDir)
+	cfg.TTL = duration("SIG0LEASE_TTL", 5*time.Minute, time.Second)
+	switch {
+	case cfg.Server != "" && cfg.Upstream != "":
+		fail("SIG0LEASE_UPSTREAM", errors.New("cannot be used with SIG0LEASE_SERVER: give the DNS server to update, or the sig0lease proxy that does it"))
+	case cfg.Server != "":
+		if err := cfg.Network.CheckServer(cfg.Server); err != nil {
+			fail("SIG0LEASE_SERVER", err)
+		}
+	case cfg.Upstream == "":
+		fail("SIG0LEASE_UPSTREAM", errors.New("required: the host:port of the DNS server to update, unless SIG0LEASE_SERVER gives a sig0lease proxy"))
+	default:
+		if err := client.CheckHostPort(cfg.Upstream); err != nil {
+			fail("SIG0LEASE_UPSTREAM", err)
+		}
+		if cfg.ZoneKeysDir == "" {
+			fail("SIG0LEASE_ZONE_KEYS_DIR", errors.New("required with SIG0LEASE_UPSTREAM: a directory with the key that may update each zone"))
+		}
 	}
 	if cfg.Zones, err = names.ParseZones(strings.Split(value("SIG0LEASE_ZONES", ""), ",")); err != nil {
 		fail("SIG0LEASE_ZONES", err)
