@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":dependencyDashboard"
+  ],
+  "minimumReleaseAge": "7 days",
+  "minimumReleaseAgePackageManagerSync": true,
+  "semanticCommits": "enabled",
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "Go modules end up in the binary, so they ship as patch releases",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "go modules",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "sig0lease has no tags: every update is a new commit of its main branch, to the client library and the test proxy alike. Review by hand",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/NetworkCommons/sig0lease"],
+      "groupName": "sig0lease",
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": null,
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Development toolchain in one PR",
+      "matchManagers": ["devbox"],
+      "groupName": "development tools",
+      "semanticCommitType": "build",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Devbox relocking has no release timestamps, so an age check would stay pending forever. devbox.json pins exact versions",
+      "matchManagers": ["devbox"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "GitHub Actions digest/version bumps in one PR",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions",
+      "semanticCommitType": "ci",
+      "semanticCommitScope": "deps"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  }
+}

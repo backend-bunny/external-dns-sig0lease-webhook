@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.18.4/.schema/devbox.schema.json",
+  "packages": [
+    "go@1.27.5",
+    "gcc@16.2.0",
+    "golangci-lint@2.16.0",
+    "bind@9.20.32",
+    "go-task@3.53.1",
+    "jq@1.8.2",
+    "shellcheck@0.11.0",
+    "renovate@44.262.1",
+    "melange@0.59.2",
+    "apko@1.5.13",
+    "bubblewrap@0.13.1",
+    "cosign@3.1.7",
+    "kubernetes-helm@4.3.3",
+    "kubeconform@0.8.0",
+    "kind@0.33.0",
+    "kubectl@1.37.2"
+  ],
+  "env": {
+    "GOTOOLCHAIN": "local"
+  }
+}

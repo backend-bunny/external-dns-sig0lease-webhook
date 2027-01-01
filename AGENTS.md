@@ -1,0 +1,46 @@
+# Agent Guide — external-dns-sig0lease-webhook
+
+An external-dns webhook provider that publishes records as SIG(0)-signed DNS
+leases (RFC 9664) through a sig0lease proxy. Read `README.md` for the local
+setup.
+
+## Status
+
+Built in phases: development environment (done), provider, packaging (melange
+and apko), Helm chart.
+
+## Hard rules
+
+- **License: AGPL-3.0-or-later**, because the binary links sig0lease's client.
+- **Library, not fork.** Use sig0lease's public Go packages. Don't copy or
+  patch its code here.
+- **One sig0lease version.** `go.mod` pins the client library and, through its
+  `tool` lines, the proxy the tests run.
+- **No CNAME at a key's own name.** BIND drops a CNAME next to a KEY but
+  answers NOERROR, and the proxy reports success (`hack/dev-smoke.sh` checks
+  this). Never send one there. CNAMEs below the key's name are fine.
+- **Never log or commit key material**: seeds, private keys, `.private` files.
+  Development keys are generated into `.dev/` on every start.
+- **Pin everything.** Actions by full SHA with a version comment, tools in
+  `devbox.json` + `devbox.lock`, modules in `go.sum`. Generate lock files with
+  their tool, never by hand.
+- **CI and Taskfile call the same `hack/` scripts.** Logic goes in the script,
+  not in the workflow or the Taskfile.
+- **Conventional Commits.** PR titles and commit subjects are
+  `type(scope)!: subject`; CI enforces it because they set the version.
+- **Never push to `main` directly.** Branch, PR, `ci-ok` green.
+- **No Dockerfiles.** Images are built with melange and apko only.
+- **This repo is public.** Don't name private clusters, hosts or domains. Use
+  `example.org` names and documentation address ranges.
+
+## Layout
+
+```
+cmd/external-dns-sig0lease-webhook/  # the binary
+hack/                                # scripts shared by CI and the Taskfile
+  dev-stack.sh                       # BIND + sig0lease on 127.0.0.1; runs a command against them
+  dev-smoke.sh                       # what the webhook relies on, checked against that stack
+.github/                             # CI and the setup-tools action
+devbox.json, devbox.lock             # pinned toolchain
+renovate.json                        # dependency updates
+```

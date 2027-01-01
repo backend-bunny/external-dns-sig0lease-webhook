@@ -1,0 +1,37 @@
+# Local entry points. Every task calls a script in hack/, the same script CI
+# runs. Run through the pinned toolchain: `devbox run -- task <name>` (or with
+# direnv loaded, `task <name>`).
+version: "3"
+
+tasks:
+  default:
+    desc: List tasks
+    silent: true
+    cmd: task --list
+
+  check:
+    desc: All checks CI runs, except the smoke test
+    cmds:
+      - hack/check-policy.sh
+      - hack/go-check.sh
+
+  build:
+    desc: Build the webhook into bin/
+    cmd: go build -trimpath -o bin/ ./cmd/external-dns-sig0lease-webhook
+
+  test:
+    desc: Run the Go tests
+    cmd: go test ./...
+
+  lint:
+    desc: Run golangci-lint
+    cmd: golangci-lint run
+
+  dev:
+    desc: Run BIND and the sig0lease proxy locally until Ctrl-C
+    interactive: true
+    cmd: hack/dev-stack.sh
+
+  dev:smoke:
+    desc: Start the local stack, register names through it, and stop it
+    cmd: hack/dev-stack.sh hack/dev-smoke.sh

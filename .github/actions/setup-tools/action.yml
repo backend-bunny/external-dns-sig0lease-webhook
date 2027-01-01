@@ -1,0 +1,19 @@
+name: Set up the pinned toolchain
+description: Install the devbox toolchain (devbox.json + devbox.lock) and restore the Go caches.
+runs:
+  using: composite
+  steps:
+    - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+      with:
+        enable-cache: true
+    # devbox.lock is in every key: cached cgo output records the C toolchain's
+    # Nix store path, which changes with the lock.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devbox.lock') }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devbox.lock') }}-

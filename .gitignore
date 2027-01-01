@@ -1,0 +1,18 @@
+# Build outputs
+/bin/
+/out/
+/packages/
+/.cache/
+/vendor/
+
+# Local DNS stack (hack/dev-stack.sh), including its generated keys
+/.dev/
+
+# Signing keys: melange's are generated per build, DNS keys belong in Secrets
+*.rsa
+*.rsa.pub
+K*.+*+*.key
+K*.+*+*.private
+
+# devbox environment state (devbox.json + devbox.lock are committed)
+/.devbox/
