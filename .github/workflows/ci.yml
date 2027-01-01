@@ -133,13 +133,14 @@ jobs:
   # The single required check: fails unless every other job succeeded.
   ci-ok:
     if: always()
-    needs: [conventional-commits, policy, go, e2e, image, chart, chart-e2e]
+    needs: [conventional-commits, policy, go, e2e, image-native, image, chart, chart-e2e]
     runs-on: ubuntu-26.04
     steps:
+      # A job is skipped when one it needs failed, so that is no success. Only
+      # conventional-commits may be: it runs on pull requests alone.
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "job results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'to_entries | all(.value.result == "success"
+            or (.key == "conventional-commits" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null
