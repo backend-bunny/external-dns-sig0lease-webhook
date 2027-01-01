@@ -1,0 +1,13 @@
+external-dns:
+  provider:
+    webhook:
+      env:
+        - name: SIG0LEASE_ZONES
+          value: example.org
+        - name: SIG0LEASE_SERVER
+          value: sig0lease.example.org:53
+  namespaceOverride: dns
+  serviceAccount:
+    name: custom
+  serviceMonitor:
+    enabled: true

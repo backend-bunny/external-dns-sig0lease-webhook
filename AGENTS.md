@@ -6,8 +6,8 @@ a sig0lease proxy. Read `README.md` for the modes and the local setup.
 
 ## Status
 
-Built in phases: development environment, provider and packaging (done), Helm
-chart.
+Development environment, provider, packaging and Helm chart are done. Nothing
+is released yet.
 
 ## Hard rules
 
@@ -50,6 +50,12 @@ chart.
   as any change to `apko.yaml`.
 - **Licenses travel with the binary.** `hack/notices.py` fails on a module
   without a license file.
+- **The chart leaves `env` to the user.** Its own settings for the webhook go in
+  `args`, as `NAME=value` defaults: Helm replaces lists, so presets in `env`
+  would disappear when a user sets theirs.
+- **The lease Secret has no `data` in the chart**, or an upgrade would wipe it.
+- **Chart renders are reviewed.** A change to what it renders updates the
+  golden files (`task chart:golden`) in the same PR.
 - **Releases come from release-please.** Never change versions or push release
   tags by hand.
 - **This repo is public.** Don't name private clusters, hosts or domains. Use
@@ -73,10 +79,12 @@ internal/
 test/e2e/                            # the binary against the local stack
 hack/                                # scripts shared by CI and the Taskfile
   build.sh, test.sh, publish.sh      # the image; lock.sh updates its Wolfi packages
+  chart-test.sh, chart-publish.sh    # the chart; chart-e2e.sh installs it in kind
   dev-stack.sh                       # BIND + sig0lease on 127.0.0.1; runs a command against them
   e2e.sh                             # runs test/e2e
   dev-smoke.sh                       # what the webhook relies on, checked against that stack
 .github/                             # CI and the setup-tools action
+charts/external-dns-sig0lease/       # wraps the official external-dns chart
 melange.yaml, apko.yaml              # the package and the image
 devbox.json, devbox.lock             # pinned toolchain
 renovate.json                        # dependency updates

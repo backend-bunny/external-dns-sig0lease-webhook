@@ -5,6 +5,9 @@
 /.cache/
 /vendor/
 
+# Chart dependencies, downloaded as Chart.lock says
+/charts/*/charts/
+
 # Local DNS stack (hack/dev-stack.sh), including its generated keys
 /.dev/
 

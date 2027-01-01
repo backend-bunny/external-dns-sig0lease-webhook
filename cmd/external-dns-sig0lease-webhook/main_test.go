@@ -19,6 +19,7 @@ func TestRun(t *testing.T) {
 		{"help", []string{"--help"}, 0, "", "usage:"},
 		{"unknown flag", []string{"--bogus"}, 2, "", "usage:"},
 		{"unknown command", []string{"serve"}, 2, "", "usage:"},
+		{"settings as arguments", []string{"SIG0LEASE_UPSTREAM=no-port"}, 2, "", `SIG0LEASE_UPSTREAM: "no-port": want host:port`},
 		{"no configuration", nil, 2, "", "SIG0LEASE_UPSTREAM"},
 	}
 	for _, tt := range tests {
@@ -32,6 +33,17 @@ func TestRun(t *testing.T) {
 				t.Errorf("stdout %q, stderr %q", stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestEnvironmentWinsOverArguments(t *testing.T) {
+	var stdout, stderr strings.Builder
+	getenv := func(variable string) string {
+		return map[string]string{"SIG0LEASE_UPSTREAM": "from-environment"}[variable]
+	}
+	run(t.Context(), []string{"SIG0LEASE_UPSTREAM=from-argument"}, getenv, &stdout, &stderr)
+	if out := stderr.String(); !strings.Contains(out, "from-environment") || strings.Contains(out, "from-argument") {
+		t.Errorf("stderr %q", out)
 	}
 }
 

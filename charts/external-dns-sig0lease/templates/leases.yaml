@@ -1,0 +1,45 @@
+{{- if eq (include "external-dns-sig0lease.mode" .) "embedded" }}
+{{- $externalDNS := index .Subcharts "external-dns" }}
+{{- $namespace := include "external-dns.namespace" $externalDNS }}
+# The webhook keeps its leases in this Secret: public records and public keys.
+# It has no data here, so that an upgrade leaves the leases alone.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "external-dns-sig0lease.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "external-dns-sig0lease.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [external-dns-sig0lease-leases]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "external-dns-sig0lease.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: external-dns-sig0lease-leases
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "external-dns.serviceAccountName" $externalDNS }}
+    namespace: {{ $namespace }}
+{{- end }}

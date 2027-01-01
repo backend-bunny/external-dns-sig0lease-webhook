@@ -24,7 +24,12 @@
     ".": {
       "package-name": "external-dns-sig0lease-webhook",
       "initial-version": "0.1.0",
-      "extra-files": [{ "type": "generic", "path": "melange.yaml" }]
+      "extra-files": [
+        { "type": "generic", "path": "melange.yaml" },
+        { "type": "generic", "path": "charts/external-dns-sig0lease/Chart.yaml" },
+        { "type": "generic", "path": "charts/external-dns-sig0lease/values.yaml" },
+        { "type": "generic", "path": "charts/external-dns-sig0lease/README.md" }
+      ]
     }
   }
 }

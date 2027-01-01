@@ -8,20 +8,56 @@
   "minimumReleaseAge": "7 days",
   "minimumReleaseAgePackageManagerSync": true,
   "semanticCommits": "enabled",
-  "postUpdateOptions": ["gomodTidy"],
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^test/chart/.+\\.yaml$/"
+    ]
+  },
   "packageRules": [
     {
+      "description": "Our own image: release-please sets its version in the chart",
+      "matchManagers": [
+        "helm-values"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/backend-bunny/external-dns-sig0lease-webhook"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Go modules end up in the binary, so they ship as patch releases",
-      "matchManagers": ["gomod"],
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "groupName": "go modules",
       "semanticCommitType": "fix",
       "semanticCommitScope": "deps"
     },
     {
+      "description": "external-dns's chart is installed by ours, and its Go module tests the webhook API: keep them on one version",
+      "matchPackageNames": [
+        "external-dns",
+        "sigs.k8s.io/external-dns"
+      ],
+      "groupName": "external-dns",
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
       "description": "sig0lease has no tags: every update is a new commit of its main branch, to the client library and the test proxy alike. Review by hand",
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/NetworkCommons/sig0lease"],
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/NetworkCommons/sig0lease"
+      ],
       "groupName": "sig0lease",
       "dependencyDashboardApproval": true,
       "minimumReleaseAge": null,
@@ -30,20 +66,28 @@
     },
     {
       "description": "Development toolchain in one PR",
-      "matchManagers": ["devbox"],
+      "matchManagers": [
+        "devbox"
+      ],
       "groupName": "development tools",
       "semanticCommitType": "build",
       "semanticCommitScope": "deps"
     },
     {
       "description": "Devbox relocking has no release timestamps, so an age check would stay pending forever. devbox.json pins exact versions",
-      "matchManagers": ["devbox"],
-      "matchUpdateTypes": ["lockFileMaintenance"],
+      "matchManagers": [
+        "devbox"
+      ],
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
+      ],
       "minimumReleaseAge": null
     },
     {
       "description": "GitHub Actions digest/version bumps in one PR",
-      "matchManagers": ["github-actions"],
+      "matchManagers": [
+        "github-actions"
+      ],
       "groupName": "github actions",
       "semanticCommitType": "ci",
       "semanticCommitScope": "deps"
@@ -51,6 +95,8 @@
   ],
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 6am on monday"]
+    "schedule": [
+      "before 6am on monday"
+    ]
   }
 }

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -34,10 +36,11 @@ import (
 
 const (
 	name  = "external-dns-sig0lease-webhook"
-	usage = `usage: ` + name + ` [--version] [keygen]
+	usage = `usage: ` + name + ` [--version] [keygen | NAME=value ...]
 
-Without a command it serves the external-dns webhook API, configured by
-environment variables (see the README). keygen prints a new seed.
+It serves the external-dns webhook API, configured by environment variables
+(see the README). NAME=value arguments are defaults for variables that are not
+set. keygen prints a new seed.
 `
 	// stopTimeout is how long requests may take to finish on shutdown.
 	stopTimeout = 15 * time.Second
@@ -75,12 +78,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	case fs.NArg() == 1 && fs.Arg(0) == "keygen":
 		_, _ = fmt.Fprintln(stdout, keys.Generate())
 		return 0
-	case fs.NArg() > 0:
-		fs.Usage()
-		return 2
+	}
+	defaults := map[string]string{}
+	for _, arg := range fs.Args() {
+		variable, value, ok := strings.Cut(arg, "=")
+		if !ok {
+			fs.Usage()
+			return 2
+		}
+		defaults[variable] = value
 	}
 
-	cfg, err := config.Load(getenv)
+	cfg, err := config.Load(func(variable string) string { return cmp.Or(getenv(variable), defaults[variable]) })
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
 		return 2

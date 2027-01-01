@@ -1,0 +1,11 @@
+{{- $mode := include "external-dns-sig0lease.mode" . }}
+{{- $namespace := include "external-dns.namespace" (index .Subcharts "external-dns") }}
+external-dns publishes records as DNS leases{{ if eq $mode "external" }} through your sig0lease proxy{{ end }}.
+
+These Secrets must exist in the namespace {{ $namespace }}:
+  external-dns-sig0lease-seed       key "seed", made with the keygen command
+{{- if eq $mode "embedded" }}
+  external-dns-sig0lease-zone-keys  a .key and a .private file for each zone
+{{- end }}
+
+Back the seed up. With another one, names stay locked until their key leases end.
