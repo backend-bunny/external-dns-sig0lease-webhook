@@ -10,7 +10,7 @@ tasks:
     cmd: task --list
 
   check:
-    desc: All checks CI runs, except the smoke test
+    desc: All checks CI runs, except those that need the local DNS stack
     cmds:
       - hack/check-policy.sh
       - hack/go-check.sh
@@ -22,6 +22,10 @@ tasks:
   test:
     desc: Run the Go tests
     cmd: go test ./...
+
+  test:e2e:
+    desc: Run the webhook against the local DNS stack, with external-dns's own client
+    cmd: hack/e2e.sh
 
   lint:
     desc: Run golangci-lint
