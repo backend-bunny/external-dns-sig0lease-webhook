@@ -6,6 +6,14 @@ runs:
     - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
       with:
         enable-cache: true
+    # Ubuntu's AppArmor denies unprivileged user namespaces except to binaries
+    # with a profile, which the Nix-installed bubblewrap lacks. The runner is
+    # thrown away after the job.
+    - name: Allow unprivileged user namespaces (melange's sandbox)
+      shell: bash
+      run: |
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        devbox run -- bwrap --unshare-user --bind / / true
     # devbox.lock is in every key: cached cgo output records the C toolchain's
     # Nix store path, which changes with the lock.
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -14,6 +22,7 @@ runs:
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/.cache/golangci-lint
+          .cache
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devbox.lock') }}-${{ hashFiles('go.sum') }}
         restore-keys: |
           go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devbox.lock') }}-

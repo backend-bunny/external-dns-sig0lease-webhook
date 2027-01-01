@@ -1,0 +1,63 @@
+# The webhook as an APK: one static binary and the licenses of what it links.
+# hack/build.sh passes the committed source with the Go modules vendored and
+# the license files collected, so the build needs no network.
+package:
+  name: external-dns-sig0lease-webhook
+  version: "0.1.0" # x-release-please-version
+  epoch: 0
+  description: "external-dns webhook provider that publishes records as SIG(0)-signed DNS leases"
+  url: https://github.com/backend-bunny/external-dns-sig0lease-webhook
+  copyright:
+    # Of this repository and sig0lease. The other modules' license files are in
+    # /usr/share/licenses/external-dns-sig0lease-webhook.
+    - license: AGPL-3.0-or-later
+  dependencies:
+    runtime: []
+
+environment:
+  contents:
+    repositories:
+      - https://packages.wolfi.dev/os
+    keyring:
+      - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+    packages:
+      - busybox
+      - ca-certificates-bundle
+      - go-1.27
+  environment:
+    CGO_ENABLED: "0"
+    GOFLAGS: "-mod=vendor -trimpath -buildvcs=false"
+    GOTOOLCHAIN: local
+    GOPROXY: "off"
+    GOSUMDB: "off"
+    GOCACHE: /var/cache/melange/go-build
+
+pipeline:
+  - name: Build
+    runs: |
+      set -eu
+      go build -ldflags "-s -w -X main.version=${{package.version}}" \
+        -o "${{targets.destdir}}/usr/bin/external-dns-sig0lease-webhook" ./cmd/external-dns-sig0lease-webhook
+      licenses="${{targets.destdir}}/usr/share/licenses/external-dns-sig0lease-webhook"
+      mkdir -p "$licenses"
+      cp LICENSE "$licenses/"
+      cp -R out-notices/. "$licenses/"
+
+test:
+  environment:
+    contents:
+      packages:
+        - binutils
+        - busybox
+  pipeline:
+    - runs: |
+        set -eu
+        external-dns-sig0lease-webhook --version | grep -qx "external-dns-sig0lease-webhook ${{package.version}}"
+        # 32 bytes in base64
+        test "$(external-dns-sig0lease-webhook keygen | wc -c)" = 45
+        if readelf -l /usr/bin/external-dns-sig0lease-webhook | grep -q INTERP; then
+          echo "the binary is dynamically linked" >&2
+          exit 1
+        fi
+        test -s /usr/share/licenses/external-dns-sig0lease-webhook/LICENSE
+        test -s /usr/share/licenses/external-dns-sig0lease-webhook/github.com/NetworkCommons/sig0lease/LICENSE

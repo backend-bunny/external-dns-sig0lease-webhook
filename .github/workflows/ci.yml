@@ -60,10 +60,52 @@ jobs:
       - run: devbox run -- hack/dev-stack.sh hack/dev-smoke.sh
       - run: devbox run -- hack/e2e.sh
 
+  # Each architecture's package is built and its image tested on its own
+  # runner; `image` then assembles one image from both packages.
+  image-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tools
+      - run: devbox run -- hack/build.sh
+      - run: devbox run -- hack/test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: packages/
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    needs: image-native
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-tools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: packages/
+          merge-multiple: true
+      - run: devbox run -- hack/build.sh --from-packages
+      - run: DRY_RUN=1 devbox run -- hack/publish.sh
+
   # The single required check: fails unless every other job succeeded.
   ci-ok:
     if: always()
-    needs: [conventional-commits, policy, go, e2e]
+    needs: [conventional-commits, policy, go, e2e, image]
     runs-on: ubuntu-26.04
     steps:
       - env:

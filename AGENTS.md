@@ -6,8 +6,8 @@ a sig0lease proxy. Read `README.md` for the modes and the local setup.
 
 ## Status
 
-Built in phases: development environment (done), provider (done), packaging
-(melange and apko), Helm chart.
+Built in phases: development environment, provider and packaging (done), Helm
+chart.
 
 ## Hard rules
 
@@ -42,7 +42,16 @@ Built in phases: development environment (done), provider (done), packaging
 - **Conventional Commits.** PR titles and commit subjects are
   `type(scope)!: subject`; CI enforces it because they set the version.
 - **Never push to `main` directly.** Branch, PR, `ci-ok` green.
-- **No Dockerfiles.** Images are built with melange and apko only.
+- **No Dockerfiles.** Images are built with melange and apko only, from Wolfi
+  packages. The build is offline: `hack/build.sh` vendors the modules first.
+- **melange keys are thrown away** after each build. Images are signed with
+  keyless cosign.
+- **`apko.lock.json` changes only with `task image:lock`**, and in the same PR
+  as any change to `apko.yaml`.
+- **Licenses travel with the binary.** `hack/notices.py` fails on a module
+  without a license file.
+- **Releases come from release-please.** Never change versions or push release
+  tags by hand.
 - **This repo is public.** Don't name private clusters, hosts or domains. Use
   `example.org` names and documentation address ranges.
 
@@ -63,10 +72,12 @@ internal/
   metrics/
 test/e2e/                            # the binary against the local stack
 hack/                                # scripts shared by CI and the Taskfile
+  build.sh, test.sh, publish.sh      # the image; lock.sh updates its Wolfi packages
   dev-stack.sh                       # BIND + sig0lease on 127.0.0.1; runs a command against them
   e2e.sh                             # runs test/e2e
   dev-smoke.sh                       # what the webhook relies on, checked against that stack
 .github/                             # CI and the setup-tools action
+melange.yaml, apko.yaml              # the package and the image
 devbox.json, devbox.lock             # pinned toolchain
 renovate.json                        # dependency updates
 ```

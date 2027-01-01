@@ -27,6 +27,18 @@ tasks:
     desc: Run the webhook against the local DNS stack, with external-dns's own client
     cmd: hack/e2e.sh
 
+  image:
+    desc: Build the image for this machine into out/image.tar (melange and apko)
+    cmd: hack/build.sh
+
+  image:test:
+    desc: Smoke-test out/image.tar in Docker, against the local DNS stack
+    cmd: hack/test.sh
+
+  image:lock:
+    desc: Update the image's Wolfi packages (apko.lock.json)
+    cmd: hack/lock.sh
+
   lint:
     desc: Run golangci-lint
     cmd: golangci-lint run
