@@ -1,7 +1,9 @@
 name: release
 
 # Publish release vX.Y.Z: ghcr.io/backend-bunny/external-dns-sig0lease-webhook
-# as X.Y.Z and sha-<short>, signed and attested keylessly. The digest is
+# as X.Y.Z and sha-<short>, then the Helm chart
+# oci://ghcr.io/backend-bunny/charts/external-dns-sig0lease:X.Y.Z pinned to that
+# image's digest. Both are signed and attested keylessly, and their digests are
 # appended to the GitHub Release.
 #
 # Called by release-please when its release PR is merged. Dispatch by hand only
@@ -66,6 +68,7 @@ jobs:
       attestations: write # GitHub artifact attestation
     env:
       IMAGE: ghcr.io/backend-bunny/external-dns-sig0lease-webhook
+      CHART: ghcr.io/backend-bunny/charts/external-dns-sig0lease
       TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,6 +79,7 @@ jobs:
       - run: devbox run -- hack/check-version.sh "$TAG"
       - run: devbox run -- hack/go-check.sh
       - run: devbox run -- hack/e2e.sh
+      - run: devbox run -- hack/chart-test.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: packages-*
@@ -114,22 +118,41 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
-      - name: Add the digest to the GitHub Release
+
+      - name: Publish and sign the Helm chart
+        id: chart
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$TOKEN" | devbox run -- helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          devbox run -- hack/chart-publish.sh
+          digest=$(cat out/chart-digest)
+          devbox run -- cosign sign --yes "$CHART@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Add the digests to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.publish.outputs.digest }}
+          CHART_DIGEST: ${{ steps.chart.outputs.digest }}
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
           cat >> "$RUNNER_TEMP/notes.md" <<EOF
 
-          ## Image
+          ## Artifacts
 
-          \`$IMAGE@$DIGEST\`
+          | | Reference |
+          |---|---|
+          | Helm chart | \`oci://$CHART\` \`${TAG#v}\` (\`@$CHART_DIGEST\`) |
+          | Image | \`$IMAGE@$DIGEST\` |
 
           \`\`\`sh
-          cosign verify $IMAGE@$DIGEST \\
-            --certificate-identity-regexp '^https://github.com/backend-bunny/external-dns-sig0lease-webhook/' \\
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          for artifact in $CHART@$CHART_DIGEST $IMAGE@$DIGEST; do
+            cosign verify \$artifact \\
+              --certificate-identity-regexp '^https://github.com/backend-bunny/external-dns-sig0lease-webhook/' \\
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          done
           \`\`\`
           EOF
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"

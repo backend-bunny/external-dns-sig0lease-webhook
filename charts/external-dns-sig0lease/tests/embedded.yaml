@@ -1,0 +1,295 @@
+---
+# Source: external-dns-sig0lease/charts/external-dns/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: test-external-dns
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-1.24.0
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "0.24.0"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+
+---
+# Source: external-dns-sig0lease/templates/leases.yaml
+# The webhook keeps its leases in this Secret: public records and public keys.
+# It has no data here, so that an upgrade leaves the leases alone.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-sig0lease-VERSION
+    app.kubernetes.io/name: external-dns-sig0lease
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+
+---
+# Source: external-dns-sig0lease/charts/external-dns/templates/clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: test-external-dns
+  labels:
+    helm.sh/chart: external-dns-1.24.0
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "0.24.0"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list","watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get","watch","list"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get","watch","list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get","watch","list"]
+  - apiGroups: ["extensions","networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get","watch","list"]
+
+---
+# Source: external-dns-sig0lease/charts/external-dns/templates/clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: test-external-dns-viewer
+  labels:
+    helm.sh/chart: external-dns-1.24.0
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "0.24.0"
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: test-external-dns
+subjects:
+  - kind: ServiceAccount
+    name: test-external-dns
+    namespace: dns
+
+---
+# Source: external-dns-sig0lease/templates/leases.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-sig0lease-VERSION
+    app.kubernetes.io/name: external-dns-sig0lease
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [external-dns-sig0lease-leases]
+    verbs: [get, patch]
+
+---
+# Source: external-dns-sig0lease/templates/leases.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: external-dns-sig0lease-leases
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-sig0lease-VERSION
+    app.kubernetes.io/name: external-dns-sig0lease
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: external-dns-sig0lease-leases
+subjects:
+  - kind: ServiceAccount
+    name: test-external-dns
+    namespace: dns
+
+---
+# Source: external-dns-sig0lease/charts/external-dns/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-external-dns
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-1.24.0
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "0.24.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+  ports:
+    - name: http
+      port: 7979
+      targetPort: http
+      protocol: TCP
+    - name: http-webhook
+      port: 8080
+      targetPort: http-webhook
+      protocol: TCP
+
+---
+# Source: external-dns-sig0lease/charts/external-dns/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-external-dns
+  namespace: dns
+  labels:
+    helm.sh/chart: external-dns-1.24.0
+    app.kubernetes.io/name: external-dns
+    app.kubernetes.io/instance: test
+    app.kubernetes.io/version: "0.24.0"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: external-dns
+      app.kubernetes.io/instance: test
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: external-dns
+        app.kubernetes.io/instance: test
+    spec:
+      automountServiceAccountToken: true
+      serviceAccountName: test-external-dns
+      securityContext:
+        fsGroup: 65534
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: external-dns
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsGroup: 65532
+            runAsNonRoot: true
+            runAsUser: 65532
+          image: registry.k8s.io/external-dns/external-dns:v0.24.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --log-level=info
+            - --log-format=text
+            - --interval=1m
+            - --source=service
+            - --source=ingress
+            - --policy=sync
+            - --registry=noop
+            - --provider=webhook
+            - "--webhook-provider-write-timeout=60s"
+          ports:
+            - name: http
+              protocol: TCP
+              containerPort: 7979
+          livenessProbe:
+            failureThreshold: 2
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+        - name: webhook
+          image: ghcr.io/backend-bunny/external-dns-sig0lease-webhook:VERSION
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SIG0LEASE_ZONES
+              value: example.org
+            - name: SIG0LEASE_UPSTREAM
+              value: 192.0.2.53:53
+          args:
+            - SIG0LEASE_SEED_FILE=/etc/sig0lease/seed/seed
+            - SIG0LEASE_ZONE_KEYS_DIR=/etc/sig0lease/zone-keys
+            - SIG0LEASE_STORE_SECRET=external-dns-sig0lease-leases
+          ports:
+            - name: http-webhook
+              protocol: TCP
+              containerPort: 8080
+          livenessProbe:
+            failureThreshold: 2
+            httpGet:
+              path: /healthz
+              port: http-webhook
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          readinessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /readyz
+              port: http-webhook
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /etc/sig0lease/seed
+              name: sig0lease-seed
+              readOnly: true
+            - mountPath: /etc/sig0lease/zone-keys
+              name: sig0lease-zone-keys
+              readOnly: true
+            - mountPath: /tmp
+              name: sig0lease-tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: sig0lease-seed
+          secret:
+            secretName: external-dns-sig0lease-seed
+        - name: sig0lease-zone-keys
+          secret:
+            optional: true
+            secretName: external-dns-sig0lease-zone-keys
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+          name: sig0lease-tmp

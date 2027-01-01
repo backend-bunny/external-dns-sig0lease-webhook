@@ -1,0 +1,8 @@
+external-dns:
+  provider:
+    webhook:
+      env:
+        - name: SIG0LEASE_ZONES
+          value: example.org
+        - name: SIG0LEASE_UPSTREAM
+          value: 192.0.2.53:53

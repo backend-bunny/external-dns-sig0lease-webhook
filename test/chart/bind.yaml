@@ -1,0 +1,41 @@
+# The DNS server of hack/chart-e2e.sh, authoritative for example.org. The
+# ConfigMap bind has its configuration and zone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bind
+spec:
+  selector:
+    matchLabels: { app: bind }
+  template:
+    metadata:
+      labels: { app: bind }
+    spec:
+      containers:
+        - name: bind
+          image: docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
+          # BIND writes to the zone's directory, so it gets a copy.
+          command: [sh, -c, "cp /config/* /zone/ && exec named -g -c /zone/named.conf"]
+          ports:
+            - { containerPort: 5353, protocol: TCP }
+            - { containerPort: 5353, protocol: UDP }
+          readinessProbe:
+            tcpSocket: { port: 5353 }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: zone, mountPath: /zone }
+      volumes:
+        - name: config
+          configMap: { name: bind }
+        - name: zone
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bind
+spec:
+  selector: { app: bind }
+  ports:
+    - { name: tcp, port: 53, targetPort: 5353, protocol: TCP }
+    - { name: udp, port: 53, targetPort: 5353, protocol: UDP }

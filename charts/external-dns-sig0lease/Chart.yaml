@@ -1,0 +1,16 @@
+apiVersion: v2
+name: external-dns-sig0lease
+description: external-dns with a webhook provider that publishes records as SIG(0)-signed DNS leases (RFC 9664)
+type: application
+version: 0.1.0 # x-release-please-version
+appVersion: "0.1.0" # x-release-please-version
+home: https://github.com/backend-bunny/external-dns-sig0lease-webhook
+sources:
+  - https://github.com/backend-bunny/external-dns-sig0lease-webhook
+keywords: [dns, external-dns, sig0, sig0lease, rfc9664]
+dependencies:
+  - name: external-dns
+    version: 1.24.0
+    repository: https://kubernetes-sigs.github.io/external-dns/
+annotations:
+  artifacthub.io/license: AGPL-3.0-or-later

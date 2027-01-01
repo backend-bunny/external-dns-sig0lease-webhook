@@ -1,0 +1,60 @@
+# Everything is configured through the official external-dns chart, which this
+# one installs with the webhook as its sidecar. All of its values work here:
+# https://github.com/kubernetes-sigs/external-dns/tree/master/charts/external-dns
+external-dns:
+  provider:
+    name: webhook
+    webhook:
+      # Your settings go here. SIG0LEASE_ZONES is required, and either
+      # SIG0LEASE_UPSTREAM or SIG0LEASE_SERVER. The README lists the others.
+      #
+      #   env:
+      #     - name: SIG0LEASE_ZONES
+      #       value: example.org
+      #     - name: SIG0LEASE_UPSTREAM
+      #       value: 192.0.2.53:53
+      env: []
+
+      # Defaults for what env does not set. They fit the volumes below.
+      args:
+        - SIG0LEASE_SEED_FILE=/etc/sig0lease/seed/seed
+        - SIG0LEASE_ZONE_KEYS_DIR=/etc/sig0lease/zone-keys
+        - SIG0LEASE_STORE_SECRET=external-dns-sig0lease-leases
+
+      image:
+        repository: ghcr.io/backend-bunny/external-dns-sig0lease-webhook
+        # A released chart has the image's digest here too.
+        tag: "0.1.0" # x-release-please-version
+      extraVolumeMounts:
+        - name: sig0lease-seed
+          mountPath: /etc/sig0lease/seed
+          readOnly: true
+        - name: sig0lease-zone-keys
+          mountPath: /etc/sig0lease/zone-keys
+          readOnly: true
+        - name: sig0lease-tmp
+          mountPath: /tmp
+      readinessProbe:
+        httpGet:
+          path: /readyz
+
+  extraVolumes:
+    - name: sig0lease-seed
+      secret:
+        secretName: external-dns-sig0lease-seed
+    - name: sig0lease-zone-keys
+      secret:
+        secretName: external-dns-sig0lease-zone-keys
+        optional: true # not used with SIG0LEASE_SERVER
+    - name: sig0lease-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 1Mi
+
+  # A name's key already proves who owns it, so no TXT records are needed.
+  registry: noop
+  # Only names this webhook registered are ever removed.
+  policy: sync
+  # The first sync sends one signed update for every name.
+  extraArgs:
+    webhook-provider-write-timeout: 60s

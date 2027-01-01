@@ -7,8 +7,10 @@ using [sig0lease](https://github.com/NetworkCommons/sig0lease). It works with
 any authoritative DNS server that accepts SIG(0)-signed dynamic updates, such
 as BIND, without a vendor API.
 
-**Status:** the provider and its image are done, but nothing is released yet.
-The Helm chart is not written yet.
+**Status:** complete, but nothing is released yet.
+
+To install it with external-dns, use the
+[Helm chart](charts/external-dns-sig0lease/README.md).
 
 ## How it works
 
@@ -49,6 +51,8 @@ There are two ways to run it:
 
 ## Configuration
 
+The Helm chart sets up everything here except the zones and the DNS server.
+
 Create a seed and keep it in a Secret, mounted as a file:
 
 ```sh
@@ -57,6 +61,9 @@ external-dns-sig0lease-webhook keygen > seed
 
 **Back the seed up.** With another seed the webhook cannot change its names
 until their key leases end, a week by default.
+
+Settings are environment variables. `NAME=value` arguments give defaults for
+those that are not set.
 
 | Variable | Default | |
 |---|---|---|
@@ -168,6 +175,8 @@ task dev        # BIND and a sig0lease proxy on 127.0.0.1, until Ctrl-C
 task dev:smoke  # check what the webhook relies on in that stack
 task image      # build the image for this machine with melange and apko
 task image:test # run it in Docker against that stack
+task chart      # check the Helm chart
+task chart:e2e  # install the chart and the image in a throwaway kind cluster
 ```
 
 `task dev` serves the zone `dev.test.`: BIND on port 5300 and the proxy on

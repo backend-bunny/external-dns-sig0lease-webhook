@@ -39,6 +39,18 @@ tasks:
     desc: Update the image's Wolfi packages (apko.lock.json)
     cmd: hack/lock.sh
 
+  chart:
+    desc: Lint the Helm chart, validate it and compare it with its golden files
+    cmd: hack/chart-test.sh
+
+  chart:golden:
+    desc: Accept what the chart renders now as its golden files
+    cmd: UPDATE_GOLDEN=1 hack/chart-test.sh
+
+  chart:e2e:
+    desc: Install the chart and out/image.tar in a throwaway kind cluster (Docker)
+    cmd: hack/chart-e2e.sh
+
   lint:
     desc: Run golangci-lint
     cmd: golangci-lint run
