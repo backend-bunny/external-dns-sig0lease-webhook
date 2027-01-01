@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,29 @@ func TestDefaults(t *testing.T) {
 	if cfg.Network != client.NetworkTCP || len(cfg.Zones) != 2 || cfg.Lease != time.Hour || cfg.KeyLease != 168*time.Hour ||
 		cfg.APIAddr != "localhost:8888" || cfg.HealthAddr != ":8080" || cfg.LogLevel != slog.LevelInfo || cfg.LogText || cfg.Workers != 4 {
 		t.Errorf("unexpected defaults: %+v", cfg)
+	}
+}
+
+func TestModes(t *testing.T) {
+	seed := seedFile(t, keys.Generate())
+	for _, tt := range []struct {
+		name   string
+		env    map[string]string
+		errors string // the variable blamed, or ""
+	}{
+		{"external", map[string]string{"SIG0LEASE_SERVER": "proxy.example.org:53"}, ""},
+		{"embedded", map[string]string{"SIG0LEASE_UPSTREAM": "ns.example.org:53", "SIG0LEASE_ZONE_KEYS_DIR": "/keys"}, ""},
+		{"neither", nil, "SIG0LEASE_UPSTREAM:"},
+		{"both", map[string]string{"SIG0LEASE_SERVER": "proxy.example.org:53", "SIG0LEASE_UPSTREAM": "ns.example.org:53"}, "SIG0LEASE_UPSTREAM:"},
+		{"no zone key", map[string]string{"SIG0LEASE_UPSTREAM": "ns.example.org:53"}, "SIG0LEASE_ZONE_KEYS_DIR:"},
+		{"no port", map[string]string{"SIG0LEASE_UPSTREAM": "ns.example.org", "SIG0LEASE_ZONE_KEYS_DIR": "/keys"}, "SIG0LEASE_UPSTREAM:"},
+	} {
+		env := map[string]string{"SIG0LEASE_ZONES": "example.org", "SIG0LEASE_SEED_FILE": seed}
+		maps.Copy(env, tt.env)
+		_, err := load(env)
+		if (err == nil) != (tt.errors == "") || (err != nil && !strings.HasPrefix(err.Error(), tt.errors)) {
+			t.Errorf("%s: error %v, want one for %q", tt.name, err, tt.errors)
+		}
 	}
 }
 

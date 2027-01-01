@@ -1,8 +1,8 @@
 # Agent Guide — external-dns-sig0lease-webhook
 
 An external-dns webhook provider that publishes records as SIG(0)-signed DNS
-leases (RFC 9664) through a sig0lease proxy. Read `README.md` for the local
-setup.
+leases (RFC 9664). It runs sig0lease inside itself (embedded mode) or talks to
+a sig0lease proxy. Read `README.md` for the modes and the local setup.
 
 ## Status
 
@@ -19,6 +19,11 @@ Built in phases: development environment (done), provider (done), packaging
 - **No CNAME at a key's own name.** BIND drops a CNAME next to a KEY but
   answers NOERROR, and the proxy reports success (`hack/dev-smoke.sh` checks
   this). Never send one there. CNAMEs below the key's name are fine.
+- **Both modes share one path.** The embedded proxy gets the same signed
+  updates as an external one; only the transport differs. Keep mode-specific
+  code in `internal/embedded`.
+- **Recover only our own names.** A lease is rebuilt from DNS only when the KEY
+  there is the one derived from our seed.
 - **Key derivation is frozen.** Changing `internal/keys` changes every key and
   locks deployments out of their names until the key leases end.
 - **Don't import external-dns's `plan`, `provider` or webhook packages** outside
@@ -52,6 +57,8 @@ internal/
   records/                           # external-dns endpoint -> DNS records
   resolve/                           # addresses of CNAME targets
   lease/                             # registers and refreshes names
+  embedded/                          # sig0lease in the process, its store and recovery
+  kube/                              # the one Secret that keeps the leases
   provider/, server/                 # external-dns's operations, and their HTTP API
   metrics/
 test/e2e/                            # the binary against the local stack

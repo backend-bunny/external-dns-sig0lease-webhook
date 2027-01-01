@@ -7,14 +7,19 @@ package e2e
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -43,6 +48,72 @@ type stack struct {
 	cmd      *exec.Cmd
 	provider provider.Provider
 	ops      string
+	env      []string // the mode's settings
+	secret   *fakeSecret
+}
+
+// newEmbedded returns a stack whose webhook runs sig0lease itself and keeps
+// its leases in a Secret.
+func newEmbedded(t *testing.T) *stack {
+	s := newStack(t)
+	s.secret = newFakeSecret(t)
+	// As in a mounted Secret, whose keys can't have the "+" of BIND's names.
+	keyDir := t.TempDir()
+	for _, ext := range []string{".key", ".private"} {
+		found, _ := filepath.Glob(os.Getenv("DEV_DIR") + "/keystore/*" + ext)
+		if len(found) != 1 {
+			t.Fatalf("%d zone key files, want 1", len(found))
+		}
+		if err := os.Symlink(found[0], filepath.Join(keyDir, "dev.test"+ext)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.env = append([]string{
+		"SIG0LEASE_UPSTREAM=" + s.bind, "SIG0LEASE_ZONE_KEYS_DIR=" + keyDir, "SIG0LEASE_STORE_SECRET=leases", "TMPDIR=" + t.TempDir(),
+	}, s.secret.env...)
+	return s
+}
+
+// fakeSecret is a Kubernetes API server with one Secret.
+type fakeSecret struct {
+	mu   sync.Mutex
+	data map[string]string
+	env  []string
+}
+
+func newFakeSecret(t *testing.T) *fakeSecret {
+	f := &fakeSecret{data: map[string]string{}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Method == http.MethodPatch {
+			var patch struct{ Data map[string]string }
+			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+				t.Error(err)
+			}
+			maps.Copy(f.data, patch.Data)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": f.data})
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"namespace": "dns", "token": "token",
+		"ca.crt": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	f.env = []string{"KUBERNETES_SERVICE_HOST=" + host, "KUBERNETES_SERVICE_PORT=" + port, "SERVICE_ACCOUNT_DIR=" + dir}
+	return f
+}
+
+func (f *fakeSecret) clear() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.data)
 }
 
 func newStack(t *testing.T) *stack {
@@ -54,6 +125,7 @@ func newStack(t *testing.T) *stack {
 		return v
 	}
 	s := &stack{t: t, bind: "127.0.0.1:" + env("DEV_BIND_PORT"), binary: env("WEBHOOK_BINARY"), seed: keys.Generate()}
+	s.env = []string{"SIG0LEASE_SERVER=127.0.0.1:" + env("DEV_PROXY_PORT")}
 	s.seedFile = filepath.Join(t.TempDir(), "seed")
 	if err := os.WriteFile(s.seedFile, []byte(s.seed), 0o600); err != nil {
 		t.Fatal(err)
@@ -85,11 +157,11 @@ func (s *stack) start() {
 	port := freePort(s.t)
 	s.ops = "127.0.0.1:" + freePort(s.t)
 	s.cmd = exec.Command(s.binary)
-	s.cmd.Env = []string{
-		"SIG0LEASE_SERVER=127.0.0.1:" + os.Getenv("DEV_PROXY_PORT"), "SIG0LEASE_ZONES=dev.test", "SIG0LEASE_SEED_FILE=" + s.seedFile,
+	s.cmd.Env = append([]string{
+		"SIG0LEASE_ZONES=dev.test", "SIG0LEASE_SEED_FILE=" + s.seedFile,
 		"SIG0LEASE_LEASE=" + leaseTime.String(), "SIG0LEASE_KEY_LEASE=" + leaseTime.String(), "SIG0LEASE_RESOLVER=" + s.bind,
 		"SERVER_HOST=127.0.0.1", "SERVER_PORT=" + port, "HEALTH_SERVER_ADDR=" + s.ops, "LOG_LEVEL=debug",
-	}
+	}, s.env...)
 	s.cmd.Stderr = &s.logs
 	if err := s.cmd.Start(); err != nil {
 		s.t.Fatal(err)
@@ -181,8 +253,69 @@ func ep(name, recordType string, targets ...string) *endpoint.Endpoint {
 	return endpoint.NewEndpoint(name+".dev.test", recordType, targets...)
 }
 
-func TestWebhook(t *testing.T) {
+func (s *stack) crash() {
+	_ = s.cmd.Process.Kill()
+	_ = s.cmd.Wait()
+}
+
+func (s *stack) stop() {
+	s.t.Helper()
+	if err := s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.cmd.Wait(); err != nil {
+		s.t.Errorf("exit after SIGTERM: %v", err)
+	}
+}
+
+func TestExternalProxy(t *testing.T) {
 	s := newStack(t)
+	testWebhook(t, s)
+	s.eventually("everything expired without the webhook", func() bool {
+		return len(s.dig("app", "A"))+len(s.dig("app", "KEY"))+len(s.dig("alias", "A"))+len(s.dig("deep.cluster", "A")) == 0
+	})
+}
+
+func TestEmbeddedProxy(t *testing.T) {
+	s := newEmbedded(t)
+	testWebhook(t, s)
+
+	t.Log("nothing expires while the webhook is down, nor as it starts")
+	time.Sleep(2 * leaseTime)
+	s.want("app", "A", "192.0.2.10")
+	s.start()
+	time.Sleep(leaseTime / 2) // sig0lease takes a moment to expire what it finds
+	s.want("app", "A", "192.0.2.10")
+
+	t.Log("names nobody claims any more expire")
+	s.mustSync(ep("app", "A", "192.0.2.10"))
+	s.eventually("the others expired", func() bool {
+		return len(s.dig("alias", "A"))+len(s.dig("alias", "KEY"))+len(s.dig("deep.cluster", "A"))+len(s.dig("brief", "A")) == 0
+	})
+	s.want("app", "A", "192.0.2.10")
+
+	t.Log("leases that were never saved are recovered from DNS")
+	s.crash()
+	s.secret.clear()
+	s.start()
+	s.mustSync(ep("app", "A", "192.0.2.12"))
+	s.want("app", "A", "192.0.2.12")
+
+	t.Log("but not another key's")
+	s.crash()
+	s.secret.clear()
+	if err := os.WriteFile(s.seedFile, []byte(keys.Generate()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.start()
+	if _, err := s.sync(ep("app", "A", "192.0.2.66")); err == nil {
+		t.Error("another seed took the name over")
+	}
+	s.want("app", "A", "192.0.2.12")
+}
+
+// testWebhook is what holds for both proxies. It leaves the webhook stopped.
+func testWebhook(t *testing.T, s *stack) {
 	s.start()
 
 	desired := func() []*endpoint.Endpoint {
@@ -240,8 +373,7 @@ func TestWebhook(t *testing.T) {
 	s.eventually("the alias follows", func() bool { return slices.Equal(s.dig("alias", "A"), []string{"192.0.2.9"}) })
 
 	t.Log("after a crash, old records are replaced")
-	_ = s.cmd.Process.Kill()
-	_ = s.cmd.Wait()
+	s.crash()
 	s.start()
 	eps = desired()
 	eps[0].Targets = endpoint.Targets{"192.0.2.10"}
@@ -252,17 +384,9 @@ func TestWebhook(t *testing.T) {
 	s.want("deep.cluster", "A", "192.0.2.11")
 	s.want("brief", "A", "192.0.2.4")
 
-	t.Log("shutdown leaves the records until their leases end")
-	if err := s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.cmd.Wait(); err != nil {
-		t.Errorf("exit after SIGTERM: %v", err)
-	}
+	t.Log("shutdown leaves the records")
+	s.stop()
 	s.want("app", "A", "192.0.2.10")
-	s.eventually("everything expired", func() bool {
-		return len(s.dig("app", "A"))+len(s.dig("app", "KEY"))+len(s.dig("alias", "A"))+len(s.dig("deep.cluster", "A")) == 0
-	})
 
 	raw, _ := base64.StdEncoding.DecodeString(s.seed)
 	if log := s.logs.String(); strings.Contains(log, s.seed) || strings.Contains(log, string(raw)) {

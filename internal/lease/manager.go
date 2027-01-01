@@ -43,7 +43,7 @@ type Resolver interface {
 	Addresses(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
-// Config configures a Manager. Every field but Send and Now is required.
+// Config configures a Manager. Recover, Send and Now are optional.
 type Config struct {
 	Zones    names.Zones
 	Server   string // the proxy, "host:port", or a URL for DoH
@@ -56,6 +56,10 @@ type Config struct {
 	Resolver Resolver
 	Log      *slog.Logger
 	Metrics  *metrics.Metrics
+
+	// Recover, if set, is called before a name is first updated, with the
+	// records in DNS at it: the embedded proxy restores a lease it lost.
+	Recover func(ctx context.Context, owner string, key *dns.KEY, published []dns.RR) error
 
 	Send client.Transport // default: the network
 	Now  func() time.Time // default: time.Now
@@ -294,7 +298,11 @@ func (m *Manager) update(ctx context.Context, owner string, current *registratio
 	if current != nil {
 		before = append(before, current.records...)
 	} else if len(next.records) > 0 {
-		before = append(before, m.published(ctx, next.records)...)
+		published := m.published(ctx, next.records)
+		before = append(before, published...)
+		if err := m.recover(ctx, owner, published); err != nil {
+			m.cfg.Log.Warn("cannot recover a lost lease", "name", owner, "error", err)
+		}
 	}
 	if len(next.records) == 0 && len(before) == 0 {
 		return unresolved
@@ -508,6 +516,17 @@ func (m *Manager) published(ctx context.Context, rrs []dns.RR) []dns.RR {
 		}
 	}
 	return out
+}
+
+func (m *Manager) recover(ctx context.Context, owner string, published []dns.RR) error {
+	if m.cfg.Recover == nil {
+		return nil
+	}
+	key, err := m.cfg.Key(owner)
+	if err != nil {
+		return err
+	}
+	return m.cfg.Recover(ctx, owner, key.PublicKey, published)
 }
 
 // each runs do for every owner, cfg.Workers at a time, and joins the errors.

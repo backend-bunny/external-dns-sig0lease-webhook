@@ -55,6 +55,18 @@ func ParseZones(list []string) (Zones, error) {
 	return zones, nil
 }
 
+// Zone returns the deepest zone that host is in, which may be host itself, or
+// "" if there is none.
+func (z Zones) Zone(host string) string {
+	zone := ""
+	for _, candidate := range z {
+		if (host == candidate || strings.HasSuffix(host, "."+candidate)) && len(candidate) > len(zone) {
+			zone = candidate
+		}
+	}
+	return zone
+}
+
 // Owner returns the name whose key holds host: with zone example.org,
 // app.example.org. holds app.example.org and x.app.example.org. When zones
 // nest, the deepest one decides.
@@ -63,12 +75,7 @@ func (z Zones) Owner(host string) (string, error) {
 	if !Valid(host) {
 		return "", fmt.Errorf("%q is not a hostname", host)
 	}
-	zone := ""
-	for _, candidate := range z {
-		if (host == candidate || strings.HasSuffix(host, "."+candidate)) && len(candidate) > len(zone) {
-			zone = candidate
-		}
-	}
+	zone := z.Zone(host)
 	switch zone {
 	case "":
 		return "", fmt.Errorf("%s %w", host, ErrOutsideZones)
