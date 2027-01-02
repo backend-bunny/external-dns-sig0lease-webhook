@@ -753,41 +753,41 @@
         }
       }
     },
-    "renovate@44.262.1": {
-      "last_modified": "2026-12-17T07:46:21Z",
-      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#renovate",
+    "renovate@45.39.3": {
+      "last_modified": "2026-12-31T06:48:56Z",
+      "resolved": "github:NixOS/nixpkgs/2996381a2e5e795cb45c4fa0d24255d4684a71f1#renovate",
       "source": "devbox-search",
-      "version": "44.262.1",
+      "version": "45.39.3",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/5i773lh33kz4817lshda2a4f08sphrz1-renovate-44.262.1",
+              "path": "/nix/store/mmialjgwckk0hchmaa1y06r70vl6nfjw-renovate-45.39.3",
               "default": true
             }
           ],
-          "store_path": "/nix/store/5i773lh33kz4817lshda2a4f08sphrz1-renovate-44.262.1"
+          "store_path": "/nix/store/mmialjgwckk0hchmaa1y06r70vl6nfjw-renovate-45.39.3"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/xsvcill9ajf1qkcqypb3b24ah8q78x0p-renovate-44.262.1",
+              "path": "/nix/store/937czsnd5a83m12vf4lpbk0x0zqzfkk1-renovate-45.39.3",
               "default": true
             }
           ],
-          "store_path": "/nix/store/xsvcill9ajf1qkcqypb3b24ah8q78x0p-renovate-44.262.1"
+          "store_path": "/nix/store/937czsnd5a83m12vf4lpbk0x0zqzfkk1-renovate-45.39.3"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/i1w208wngf1c4m1qcflxmc0rjjidvy11-renovate-44.262.1",
+              "path": "/nix/store/w3sx3iix3p7816b4k7bvy62476gqn5ir-renovate-45.39.3",
               "default": true
             }
           ],
-          "store_path": "/nix/store/i1w208wngf1c4m1qcflxmc0rjjidvy11-renovate-44.262.1"
+          "store_path": "/nix/store/w3sx3iix3p7816b4k7bvy62476gqn5ir-renovate-45.39.3"
         }
       }
     },
