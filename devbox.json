@@ -9,7 +9,7 @@
     "jq@1.8.2",
     "python3@3.14.11",
     "shellcheck@0.11.0",
-    "renovate@44.262.1",
+    "renovate@45.39.3",
     "melange@0.59.2",
     "apko@1.5.13",
     "bubblewrap@0.13.1",
